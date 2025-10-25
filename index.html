@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>جريمة غامضة - لعبة جماعية</title>
+<style>
+  body { background: linear-gradient(135deg,#0f172a,#1e293b); color:#fff; font-family:"Cairo",sans-serif; display:flex; justify-content:center; align-items:center; height:100vh; text-align:center; flex-direction:column; }
+  .container { background: rgba(255,255,255,0.05); padding:25px; border-radius:20px; box-shadow:0 0 20px rgba(0,0,0,0.4); width:90%; max-width:500px; }
+  h1 { color:#38bdf8; margin-bottom:20px; }
+  #story { font-size:18px; min-height:80px; margin-bottom:15px; }
+  .choices button { display:block; width:100%; margin:10px 0; padding:10px; border:none; border-radius:10px; background:#3b82f6; color:white; font-size:16px; cursor:pointer; transition:0.3s; }
+  .choices button:hover { background:#2563eb; }
+  #timer { font-size:18px; color:#facc15; margin-top:10px; }
+  #players input { margin:5px; padding:5px; width:80%; border-radius:8px; border:none; }
+  #start { margin-top:15px; padding:10px 20px; border:none; border-radius:10px; background:#22c55e; cursor:pointer; }
+  #start:hover { background:#16a34a; }
+</style>
+</head>
+<body>
+<div class="container">
+<h1>🕵‍♂ جريمة غامضة - لعبة جماعية</h1>
+
+<div id="setup">
+  <div id="players">
+    <input type="text" placeholder="اسمك">
+  </div>
+  <button id="start">ابدأ اللعبة</button>
+</div>
+
+<div id="game" style="display:none;">
+  <div id="story"></div>
+  <div class="choices" id="choices"></div>
+  <div id="timer"></div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getDatabase, ref, set, onValue, push } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+// ==================== إعداد Firebase ====================
+const firebaseConfig = {
+  apiKey: "AIzaSyDQ0V-iH2bEp_sXIMslp-gyZiN0M-M4Z6w",
+  authDomain: "g12s-a.firebaseapp.com",
+  databaseURL: "https://g12s-a-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "g12s-a",
+  storageBucket: "g12s-a.firebasestorage.app",
+  messagingSenderId: "675056283617",
+  appId: "1:675056283617:web:3fcad67d3ce7899db5eca0",
+  measurementId: "G-WCT2ZTP9L8"
+};
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+
+// ==================== بيانات اللعبة ====================
+const storyData = [
+  { text:"تم العثور على جثة في القصر! أين تذهب أولاً؟", options:["تفقد الغرفة","تبحث في الخارج"] },
+  { text:"وجدتم دليل غريب، ماذا تفعل؟", options:["تحقق من الشهود","تنتظر الشرطة"] },
+  { text:"ظهرت مفاجأة! أحد اللاعبين يشتبه به، ماذا تفعل؟", options:["تستجوبونه الآن","تراقبونه"] },
+  { text:"لقد اكتشفتم القاتل! النهاية 🎉", options:[] }
+];
+
+let currentStep = 0;
+let players = [];
+const startBtn = document.getElementById("start");
+const setupDiv = document.getElementById("setup");
+const gameDiv = document.getElementById("game");
+const storyDiv = document.getElementById("story");
+const choicesDiv = document.getElementById("choices");
+const timerDiv = document.getElementById("timer");
+let timerInterval;
+let timeLeft;
+
+// ==================== بدء اللعبة ====================
+startBtn.addEventListener("click", () => {
+  const input = document.querySelector("#players input");
+  if(input.value.trim()===""){ alert("أدخل اسمك"); return; }
+  players = [input.value.trim()];
+  setupDiv.style.display="none";
+  gameDiv.style.display="block";
+  joinGame(players[0]);
+});
+
+// ==================== انضمام اللاعب ====================
+function joinGame(name){
+  const playerRef = push(ref(db,'players'));
+  set(playerRef, { name: name });
+  
+  // متابعة تحديث اللعبة بشكل حي
+  onValue(ref(db,'game/currentStep'), (snap)=>{
+    const step = snap.val();
+    if(step!==null){ renderStep(step); }
+  });
+}
+
+// ==================== عرض خطوة اللعبة ====================
+function renderStep(step){
+  currentStep = step.index;
+  storyDiv.textContent = step.text;
+  choicesDiv.innerHTML = "";
+  if(step.options.length===0){
+    choicesDiv.innerHTML="<button onclick='restart()'>إعادة اللعب 🔁</button>";
+    timerDiv.textContent="";
+    return;
+  }
+  step.options.forEach(opt=>{
+    const btn = document.createElement("button");
+    btn.textContent = opt;
+    btn.onclick = ()=>vote(opt);
+    choicesDiv.appendChild(btn);
+  });
+  startTimer();
+}
+
+// ==================== التصويت ====================
+function vote(option){
+  const voteRef = push(ref(db,'votes/'+currentStep));
+  set(voteRef, { option: option });
+}
+
+// ==================== المؤقت ====================
+function startTimer(){
+  clearInterval(timerInterval);
+  timeLeft = 10;
+  timerDiv.textContent = ⏳ الوقت المتبقي: ${timeLeft} ثانية;
+  timerInterval = setInterval(()=>{
+    timeLeft--;
+    timerDiv.textContent = ⏳ الوقت المتبقي: ${timeLeft} ثانية;
+    if(timeLeft<=0){ clearInterval(timerInterval); processVotes(); }
+  },1000);
+}
+
+// ==================== حساب النتائج ====================
+function processVotes(){
+  const votesRef = ref(db,'votes/'+currentStep);
+  onValue(votesRef, (snap)=>{
+    const data = snap.val();
+    if(!data){ nextStep([]); return; }
+    const counts = {};
+    Object.values(data).forEach(v=>{
+      if(!counts[v.option]) counts[v.option]=0;
+      counts[v.option]++;
+    });
+    const maxVotes = Math.max(...Object.values(counts));
+    const chosen = Object.keys(counts).find(k=>counts[k]===maxVotes);
+    nextStep(chosen);
+  }, {onlyOnce:true});
+}
+
+// ==================== الانتقال للخطوة التالية ====================
+function nextStep(chosen){
+  const stepData = storyData[currentStep];
+  stepData.chosen = chosen;
+  set(ref(db,'game/currentStep'), { ...stepData, index: currentStep });
+  currentStep++;
+}
+
+// ==================== إعادة اللعب ====================
+function restart(){
+  currentStep=0;
+  setupDiv.style.display="block";
+  gameDiv.style.display="none";
+  document.querySelector("#players input").value="";
+  set(ref(db,'game/currentStep'), { index:0, text:"تم البدء", options:["ابدأ"] });
+  set(ref(db,'votes'), null);
+  set(ref(db,'players'), null);
+}
+</script>
+</body>
+</html>
